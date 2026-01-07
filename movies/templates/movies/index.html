@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+    <title>Nova Sinemaları | Bilet Otomasyonu</title>
+    <style>
+        body { background-color: #111; color: white; font-family: 'Helvetica Neue', Arial, sans-serif; overflow-x: hidden; }
+        .navbar { background-color: rgba(0,0,0,0.9) !important; border-bottom: 2px solid #e50914; padding: 15px 0; }
+        .navbar-brand { color: #e50914 !important; font-weight: bold; font-size: 24px; }
+        
+        .hero {
+            height: 400px;
+            background: linear-gradient(to bottom, rgba(17,17,17,0.3), rgba(17,17,17,1)), 
+                        url('https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=1600&q=80');
+            background-size: cover; background-position: center;
+            display: flex; align-items: center; justify-content: center; text-align: center;
+        }
+
+        .search-box {
+            background: rgba(255,255,255,0.1); border: 1px solid #333; color: white;
+            border-radius: 30px; padding: 15px 30px; width: 100%; max-width: 600px;
+            transition: 0.3s; font-size: 1.1rem;
+        }
+        .search-box:focus { 
+            background: rgba(255,255,255,0.2); color: white; 
+            border-color: #e50914; box-shadow: 0 0 20px rgba(229, 9, 20, 0.4); outline: none; 
+        }
+
+        .category-pill { border-radius: 50px; transition: 0.3s; margin: 5px; border: 1px solid #444; color: #ccc; text-decoration: none; }
+        .category-pill:hover { border-color: #e50914; color: white; }
+        .category-pill.active { background-color: #e50914; border-color: #e50914; color: white; }
+        
+        .card { background-color: #1f1f1f; border: none; border-radius: 12px; transition: 0.4s; height: 100%; }
+        .card:hover { transform: translateY(-10px); box-shadow: 0 10px 30px rgba(0,0,0,0.7); }
+        .card-img-top { height: 350px; object-fit: cover; border-top-left-radius: 12px; border-top-right-radius: 12px; }
+        .btn-ticket { background-color: #e50914; color: white; font-weight: bold; border: none; transition: 0.3s; }
+        .btn-ticket:hover { background-color: #b20710; color: white; }
+        .imdb-badge { position: absolute; top: 15px; right: 15px; background: rgba(229, 9, 20, 0.9); padding: 3px 10px; border-radius: 8px; font-weight: bold; }
+        
+        #loading { display: none; margin-top: 10px; color: #e50914; }
+        
+        /* EK CSS: Yorum ve Uyarı Şablonu */
+        .auth-warning { font-size: 0.75rem; color: #ffc107; margin-top: 5px; display: block; }
+        .comment-count { font-size: 0.85rem; color: #aaa; }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+        <div class="container d-flex justify-content-between align-items-center">
+            <a class="navbar-brand" href="/"><i class="bi bi-film"></i> NOVA SİNEMA</a>
+            
+            <div class="d-flex align-items-center">
+                {% if user.is_authenticated %}
+                    <span class="me-3 text-light d-none d-md-block">Hoş geldin, <b>{{ user.username }}</b></span>
+                    <form action="{% url 'logout' %}" method="post" style="display:inline;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-3">Çıkış Yap</button>
+                    </form>
+                {% else %}
+                    <a href="{% url 'login' %}" class="btn btn-outline-light btn-sm me-2 rounded-pill px-3">Giriş Yap</a>
+                    <a href="/register/" class="btn btn-danger btn-sm rounded-pill px-3">Kayıt Ol</a>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+
+    <header class="hero">
+        <div class="container">
+            <h1 class="display-4 fw-bold mb-4">Favori Filmini Bul</h1>
+            <div class="d-flex flex-column align-items-center">
+                <input id="ajax-search" class="search-box" type="text" placeholder="Film adını yazmaya başlayın..." autocomplete="off">
+                <div id="loading" class="spinner-border spinner-border-sm" role="status"></div>
+            </div>
+        </div>
+    </header>
+
+    <div class="container mb-5 text-center mt-4">
+        <div class="d-flex flex-wrap justify-content-center">
+            <a href="/" class="btn category-pill {% if not current_category %}active{% endif %} px-4">Hepsi</a>
+            {% for cat in categories %}
+            <a href="/?category={{ cat.slug }}" class="btn category-pill {% if current_category == cat.slug %}active{% endif %} px-4">
+                {{ cat.name }}
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="container mb-5">
+        <div class="row row-cols-1 row-cols-md-2 row-cols-lg-4 g-4" id="movie-list-container">
+            {% include 'movies/movie_list_partial.html' %}
+        </div>
+    </div>
+
+    <footer class="text-center py-5 border-top border-secondary opacity-50">
+        <p>&copy; 2026 Nova Sinema | Bu bir Django + AJAX projesidir.</p>
+    </footer>
+
+    <script>
+        const searchInput = document.getElementById('ajax-search');
+        const listContainer = document.getElementById('movie-list-container');
+        const loadingSpinner = document.getElementById('loading');
+
+        searchInput.addEventListener('input', function() {
+            const query = this.value;
+            loadingSpinner.style.display = 'inline-block';
+            fetch(`/?q=${query}`, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            })
+            .then(response => response.text())
+            .then(html => {
+                listContainer.innerHTML = html;
+                loadingSpinner.style.display = 'none';
+            })
+            .catch(error => {
+                console.error('Hata:', error);
+                loadingSpinner.style.display = 'none';
+            });
+        });
+    </script>
+
+</body>
+</html>
